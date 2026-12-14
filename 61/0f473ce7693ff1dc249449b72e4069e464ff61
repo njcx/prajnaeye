@@ -1,0 +1,142 @@
+.gitignore
+  h_df2ebcf7615d4f 1-22
+.prajnaeye/skills/code-review/SKILL.md
+  h_df2ebcf7615d4f 1-43
+AGENT.md
+  h_df2ebcf7615d4f 1-23
+Makefile
+  h_df2ebcf7615d4f 1-92
+examples/mcp/docker_list.py
+  h_df2ebcf7615d4f 1-31
+examples/mcp/prajnaeye.mcp.example.json
+  h_df2ebcf7615d4f 1-36
+examples/mcp/smoke.py
+  h_df2ebcf7615d4f 1-58
+examples/mcp/stdio.py
+  h_df2ebcf7615d4f 1-46
+examples/mcp/weather.py
+  h_df2ebcf7615d4f 1-41
+go.mod
+  h_df2ebcf7615d4f 1-3
+internal/agent/loop.go
+  h_df2ebcf7615d4f 1-346
+internal/agent/loop_test.go
+  h_df2ebcf7615d4f 1-266
+internal/agent/prompt.go
+  h_df2ebcf7615d4f 1-100
+internal/agent/session.go
+  h_df2ebcf7615d4f 1-68
+internal/app/app.go
+  h_df2ebcf7615d4f 1-269
+internal/app/app_test.go
+  h_df2ebcf7615d4f 1-79
+internal/cli/cli.go
+  h_df2ebcf7615d4f 1-105
+internal/cli/lineedit.go
+  h_df2ebcf7615d4f 1-292
+internal/cli/lineedit_test.go
+  h_df2ebcf7615d4f 1-81
+internal/cli/render.go
+  h_df2ebcf7615d4f 1-187
+internal/cli/repl.go
+  h_df2ebcf7615d4f 1-172
+internal/cli/term_unix.go
+  h_df2ebcf7615d4f 1-66
+internal/cli/term_windows.go
+  h_df2ebcf7615d4f 1-20
+internal/config/config.go
+  h_df2ebcf7615d4f 1-267
+internal/config/config_test.go
+  h_df2ebcf7615d4f 1-92
+internal/llm/anthropic.go
+  h_df2ebcf7615d4f 1-378
+internal/llm/openai.go
+  h_df2ebcf7615d4f 1-405
+internal/llm/provider.go
+  h_df2ebcf7615d4f 1-33
+internal/llm/provider_test.go
+  h_df2ebcf7615d4f 1-182
+internal/llm/stream.go
+  h_df2ebcf7615d4f 1-223
+internal/llm/types.go
+  h_df2ebcf7615d4f 1-274
+internal/mcp/client.go
+  h_df2ebcf7615d4f 1-334
+internal/mcp/jsonrpc.go
+  h_df2ebcf7615d4f 1-207
+internal/mcp/manager.go
+  h_df2ebcf7615d4f 1-116
+internal/mcp/mcp_test.go
+  h_df2ebcf7615d4f 1-115
+internal/mcp/proc.go
+  h_df2ebcf7615d4f 1-32
+internal/mcp/proc_unix.go
+  h_df2ebcf7615d4f 1-23
+internal/mcp/proc_windows.go
+  h_df2ebcf7615d4f 1-13
+internal/mcp/remote.go
+  h_df2ebcf7615d4f 1-384
+internal/mcp/remote_integration_test.go
+  h_df2ebcf7615d4f 1-192
+internal/memory/memory.go
+  h_df2ebcf7615d4f 1-190
+internal/skills/skills.go
+  h_df2ebcf7615d4f 1-248
+internal/skills/skills_test.go
+  h_df2ebcf7615d4f 1-108
+internal/skills/tool.go
+  h_df2ebcf7615d4f 1-88
+internal/tools/exec.go
+  h_df2ebcf7615d4f 1-124
+internal/tools/fs.go
+  h_df2ebcf7615d4f 1-298
+internal/tools/grep.go
+  h_df2ebcf7615d4f 1-306
+internal/tools/json.go
+  h_df2ebcf7615d4f 1-11
+internal/tools/list.go
+  h_df2ebcf7615d4f 1-234
+internal/tools/proc_unix.go
+  h_df2ebcf7615d4f 1-26
+internal/tools/proc_windows.go
+  h_df2ebcf7615d4f 1-15
+internal/tools/question.go
+  h_df2ebcf7615d4f 1-108
+internal/tools/registry.go
+  h_df2ebcf7615d4f 1-157
+internal/tools/schema.go
+  h_df2ebcf7615d4f 1-92
+internal/tools/todo.go
+  h_df2ebcf7615d4f 1-155
+internal/tools/tools_test.go
+  h_df2ebcf7615d4f 1-169
+internal/tools/web_fetch.go
+  h_df2ebcf7615d4f 1-152
+internal/tools/web_search.go
+  h_df2ebcf7615d4f 1-108
+prajnaeye.example.json
+  h_df2ebcf7615d4f 1-43
+skills/python-csv-summary/SKILL.md
+  h_df2ebcf7615d4f 1-6
+skills/python-csv-summary/sample.csv
+  h_df2ebcf7615d4f 1-3
+skills/python-csv-summary/scripts/run.py
+  h_df2ebcf7615d4f 1-8
+skills/python-json-inspect/SKILL.md
+  h_df2ebcf7615d4f 1-6
+skills/python-json-inspect/sample.json
+  h_df2ebcf7615d4f 1
+skills/python-json-inspect/scripts/run.py
+  h_df2ebcf7615d4f 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "610f473ce7693ff1dc249449b72e4069e464ff61",
+  "prompts": {},
+  "humans": {
+    "h_df2ebcf7615d4f": {
+      "author": "njcx <njcx86@gmail.com>"
+    }
+  }
+}
