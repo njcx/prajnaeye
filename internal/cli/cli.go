@@ -14,6 +14,9 @@ import (
 
 // Run is the process entry point.
 func Run(args []string) int {
+	if len(args) > 0 && args[0] == "serve" {
+		return runServe(args[1:])
+	}
 	fs := flag.NewFlagSet("prajnaeye", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 

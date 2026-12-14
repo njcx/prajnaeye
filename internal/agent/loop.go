@@ -63,6 +63,7 @@ type Options struct {
 	MaxTokens        int
 	Observer         Observer
 	Store            *Store
+	RequestOnly      bool // omit host environment and preserve supplied history
 }
 
 // Agent drives a tool using conversation against a provider.
@@ -155,7 +156,9 @@ func (a *Agent) run(ctx context.Context) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return finalText, err
 		}
-		a.maybeCompact(ctx)
+		if !a.opts.RequestOnly {
+			a.maybeCompact(ctx)
+		}
 
 		resp, err := a.complete(ctx)
 		if err != nil {
@@ -197,7 +200,12 @@ func (a *Agent) run(ctx context.Context) (string, error) {
 
 // complete issues one streaming completion and forwards deltas to observers.
 func (a *Agent) complete(ctx context.Context) (*llm.Response, error) {
-	system := a.builder.Build(a.opts.Name)
+	system := a.opts.SystemPrompt
+	if a.opts.RequestOnly {
+		system = strings.ReplaceAll(system, "{{name}}", a.opts.Name)
+	} else {
+		system = a.builder.Build(a.opts.Name)
+	}
 
 	a.mu.Lock()
 	msgs := make([]llm.Message, len(a.messages))

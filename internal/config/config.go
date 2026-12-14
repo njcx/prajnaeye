@@ -25,6 +25,7 @@ const (
 
 // Config is the full agent configuration.
 type Config struct {
+	Server     ServerConfig       `json:"server"`
 	Provider   ProviderConfig     `json:"provider"`
 	Agent      AgentConfig        `json:"agent"`
 	Tools      ToolsConfig        `json:"tools"`
@@ -81,6 +82,7 @@ type SkillsConfig struct {
 func Default() *Config {
 	yes := true
 	return &Config{
+		Server: DefaultServer(),
 		Provider: ProviderConfig{
 			Kind:      ProviderOpenAI,
 			Model:     "gpt-4o-mini",

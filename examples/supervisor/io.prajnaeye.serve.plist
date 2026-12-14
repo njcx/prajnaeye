@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>io.prajnaeye.serve</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/absolute/path/to/prajnaeye</string>
+        <string>serve</string>
+        <string>--config</string>
+        <string>/absolute/path/to/server.json</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/absolute/path/to/logs/prajnaeye.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>/absolute/path/to/logs/prajnaeye.stderr.log</string>
+</dict>
+</plist>

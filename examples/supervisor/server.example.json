@@ -1,0 +1,12 @@
+{
+  "server": {
+    "model": "prajnaeye-model",
+    "address": "127.0.0.1:8080",
+    "key_env": "PRAJNAEYE_SERVER_KEY",
+    "max_concurrent": 8,
+    "max_body_bytes": 1048576,
+    "timeout_seconds": 120,
+    "allow_tools": [],
+    "disable_tools": []
+  }
+}

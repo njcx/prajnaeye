@@ -102,6 +102,33 @@ internal/config/config.go     配置与环境变量
 
 环境变量：`PRAJNAEYE_API_KEY`、`PRAJNAEYE_MODEL`、`PRAJNAEYE_BASE_URL`、`PRAJNAEYE_PROVIDER`、`PRAJNAEYE_MAX_TOKENS`、`PRAJNAEYE_TEMPERATURE`、`PRAJNAEYE_MAX_TURNS`，以及各厂商标准变量 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`。
 
+## HTTP 服务托管
+
+`prajnaeye serve --config /absolute/path/to/server.json` 在前台运行；由 launchd 或 systemd 托管，不需要在命令后加 `&`。服务默认监听 `127.0.0.1:8080`；需要外部访问时，在服务前部署终止 TLS 的 HTTPS 反向代理，不要直接暴露服务。停止服务时由 supervisor 发送 SIGTERM，以便进程优雅退出。
+
+启动前可用 `prajnaeye serve check --config /absolute/path/to/server.json` 校验配置，运行后可用 `prajnaeye serve status --config /absolute/path/to/server.json` 查看状态。入站认证使用 `server.key_env` 指定的环境变量（默认 `PRAJNAEYE_SERVER_KEY`），与上游模型密钥分开管理。不要将密钥放进命令、模板、版本库或日志。
+
+### macOS：launchd 用户服务
+
+参考 [`io.prajnaeye.serve.plist`](examples/supervisor/io.prajnaeye.serve.plist)。手动替换二进制、配置文件和日志的绝对路径，预先创建仅该用户可访问的日志目录。启动前，通过本地的机密管理机制将密钥注入该用户的 launchd 作业环境（终端里的 `export` 不会传给作业）。以下命令假定模板已由操作者放在所示位置；项目不会自动安装。
+
+```sh
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/io.prajnaeye.serve.plist"
+launchctl bootout "gui/$(id -u)/io.prajnaeye.serve"
+tail -F /absolute/path/to/logs/prajnaeye.stdout.log /absolute/path/to/logs/prajnaeye.stderr.log
+```
+
+### Linux：systemd 用户服务
+
+参考 [`prajnaeye.service`](examples/supervisor/prajnaeye.service)。手动替换二进制和配置文件的绝对路径，将模板放在 `~/.config/systemd/user/`。使用仅该用户可读的 `~/.config/prajnaeye/server.env`（权限 `0600`）为服务提供环境变量；不要提交此文件。以下命令依次用于重载定义、启动、停止和查看日志，不会自动启用开机启动。
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start prajnaeye.service
+systemctl --user stop prajnaeye.service
+journalctl --user -u prajnaeye.service -f
+```
+
 ## Web 工具
 
 - `web_fetch`（WebFetch）默认关闭；将 `tools.enable_web_fetch` 设为 `true` 启用。仅抓取公网 HTTP(S) URL，不支持本机、私有网络或内网地址。

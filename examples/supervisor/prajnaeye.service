@@ -1,0 +1,12 @@
+[Unit]
+Description=PrajnaEye HTTP service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/prajnaeye/server.env
+ExecStart="/absolute/path/to/prajnaeye" serve --config "/absolute/path/to/server.json"
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
