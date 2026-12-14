@@ -1,0 +1,36 @@
+{
+  "mcp_servers": [
+    {
+      "name": "weather",
+      "transport": "stdio",
+      "command": "python3",
+      "args": [
+        "-B",
+        "examples/mcp/weather.py"
+      ]
+    },
+    {
+      "name": "docker",
+      "command": "python3",
+      "args": [
+        "-B",
+        "examples/mcp/docker_list.py"
+      ]
+    },
+    {
+      "name": "remote_http",
+      "transport": "streamable-http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MCP_TOKEN}"
+      },
+      "disabled": true
+    },
+    {
+      "name": "remote_sse",
+      "transport": "sse",
+      "url": "https://mcp.example.com/sse",
+      "disabled": true
+    }
+  ]
+}

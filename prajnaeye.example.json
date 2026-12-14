@@ -1,0 +1,43 @@
+{
+  "provider": {
+    "kind": "openai",
+    "model": "gpt-4o",
+    "api_key": "key",
+    "base_url": "https://api.openai.com/v1",
+    "max_tokens": 8192,
+    "temperature": 0.2,
+    "thinking_budget": 0,
+    "reasoning_effort": "none"
+  },
+  "agent": {
+    "name": "prajnaeye",
+    "system_prompt": "",
+    "max_turns": 100,
+    "max_context_tokens": 120000,
+    "compact_threshold": 0.8,
+    "stream_output": true
+  },
+  "tools": {
+    "enable_bash": true,
+    "bash_timeout_seconds": 120,
+    "bash_denied_patterns": ["rm -rf /", "mkfs", ":(){ :|:& };:"],
+    "enable_todo": true
+  },
+  "memory": {
+    "enabled": true,
+    "token_budget": 6000
+  },
+  "skills": {
+    "enabled": true,
+    "dirs": []
+  },
+  "mcp_servers": [
+    {
+      "name": "example-mcp-server",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "env": ["LOG_LEVEL=error"],
+      "startup_timeout_seconds": 60
+    }
+  ]
+}
