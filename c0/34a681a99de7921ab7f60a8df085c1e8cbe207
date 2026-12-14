@@ -1,0 +1,44 @@
+README.md
+  h_df2ebcf7615d4f 105-131
+examples/supervisor/io.prajnaeye.serve.plist
+  h_df2ebcf7615d4f 1-21
+examples/supervisor/prajnaeye.service
+  h_df2ebcf7615d4f 1-12
+examples/supervisor/server.env.example
+  h_df2ebcf7615d4f 1-9
+examples/supervisor/server.example.json
+  h_df2ebcf7615d4f 1-12
+internal/agent/loop.go
+  h_df2ebcf7615d4f 66,159-161,203-208
+internal/app/server.go
+  h_df2ebcf7615d4f 1-115
+internal/app/server_test.go
+  h_df2ebcf7615d4f 1-74
+internal/cli/cli.go
+  h_df2ebcf7615d4f 17-19
+internal/cli/serve.go
+  h_df2ebcf7615d4f 1-82
+internal/cli/serve_http.go
+  h_df2ebcf7615d4f 1-43
+internal/config/config.go
+  h_df2ebcf7615d4f 28,85
+internal/config/server.go
+  h_df2ebcf7615d4f 1-84
+internal/server/response.go
+  h_df2ebcf7615d4f 1-141
+internal/server/server.go
+  h_df2ebcf7615d4f 1-264
+internal/server/server_test.go
+  h_df2ebcf7615d4f 1-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c034a681a99de7921ab7f60a8df085c1e8cbe207",
+  "prompts": {},
+  "humans": {
+    "h_df2ebcf7615d4f": {
+      "author": "njcx <njcx86@gmail.com>"
+    }
+  }
+}
