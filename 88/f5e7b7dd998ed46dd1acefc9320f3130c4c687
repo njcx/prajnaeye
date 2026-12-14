@@ -1,0 +1,14 @@
+README.md
+  h_df2ebcf7615d4f 1-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "88f5e7b7dd998ed46dd1acefc9320f3130c4c687",
+  "prompts": {},
+  "humans": {
+    "h_df2ebcf7615d4f": {
+      "author": "njcx <njcx86@gmail.com>"
+    }
+  }
+}
