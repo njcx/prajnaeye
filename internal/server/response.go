@@ -19,6 +19,10 @@ func writeJSON(w http.ResponseWriter, status int, result object) {
 }
 
 func writeError(w http.ResponseWriter, anthropic bool, status int, message string) {
+	writeJSON(w, status, errorEnvelope(anthropic, status, message))
+}
+
+func errorEnvelope(anthropic bool, status int, message string) object {
 	kind := "invalid_request_error"
 	switch {
 	case status == http.StatusUnauthorized && anthropic:
@@ -45,80 +49,78 @@ func writeError(w http.ResponseWriter, anthropic bool, status int, message strin
 			detail["code"] = "invalid_api_key"
 		}
 	}
-	writeJSON(w, status, envelope)
+	return envelope
 }
 
-// The runner returns final text only; SSE frames that text rather than forwarding
-// intermediate model output or tool activity.
-func respond(w http.ResponseWriter, anthropic, stream bool, model, text string) {
+func startSSE(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
+}
+
+type completion struct {
+	w         http.ResponseWriter
+	anthropic bool
+	id, model string
+	created   int64
+}
+
+func newCompletion(w http.ResponseWriter, anthropic bool, model string) *completion {
 	var entropy [16]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
-		writeError(w, anthropic, 500, "could not create response identifier")
-		return
+		return nil
 	}
-	id := hex.EncodeToString(entropy[:])
-	if stream {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("X-Accel-Buffering", "no")
-	}
+	prefix := "chatcmpl-"
 	if anthropic {
-		respondMessages(w, stream, "msg_"+id, model, text)
-	} else {
-		respondChat(w, stream, "chatcmpl-"+id, model, text)
+		prefix = "msg_"
 	}
+	return &completion{w, anthropic, prefix + hex.EncodeToString(entropy[:]), model, time.Now().Unix()}
 }
 
-func respondChat(w http.ResponseWriter, stream bool, id, model, text string) {
-	created := time.Now().Unix()
-	frame := func(kind string, choice object) object {
-		choice["index"] = 0
-		return object{"id": id, "model": model, "created": created, "object": kind, "choices": []object{choice}}
-	}
-	if !stream {
-		writeJSON(w, 200, frame("chat.completion", object{"finish_reason": "stop", "message": object{"role": "assistant", "content": text}}))
+func (c *completion) chat(kind string, choice object) object {
+	choice["index"] = 0
+	return object{"id": c.id, "model": c.model, "created": c.created, "object": kind, "choices": []object{choice}}
+}
+
+func textBlock(text string) object { return object{"type": "text", "text": text} }
+func usage() object                { return object{"input_tokens": 0, "output_tokens": 0} }
+func (c *completion) message(content []object, stop any) object {
+	return object{"id": c.id, "type": "message", "model": c.model, "role": "assistant", "content": content, "stop_reason": stop, "stop_sequence": nil, "usage": usage()}
+}
+func (c *completion) json(text string) {
+	if c.anthropic {
+		writeJSON(c.w, 200, c.message([]object{textBlock(text)}, "end_turn"))
 		return
 	}
-	for _, choice := range []object{
-		{"delta": object{"role": "assistant", "content": ""}, "finish_reason": nil},
-		{"delta": object{"content": text}, "finish_reason": nil},
-		{"delta": object{}, "finish_reason": "stop"},
-	} {
-		if !writeEvent(w, "", frame("chat.completion.chunk", choice)) {
-			return
+	writeJSON(c.w, 200, c.chat("chat.completion", object{"finish_reason": "stop", "message": object{"role": "assistant", "content": text}}))
+}
+func (c *completion) chunk(delta object, finish any) bool {
+	return writeEvent(c.w, "", c.chat("chat.completion.chunk", object{"delta": delta, "finish_reason": finish}))
+}
+func (c *completion) event(name string, data object) bool {
+	data["type"] = name
+	return writeEvent(c.w, name, data)
+}
+func (c *completion) start() bool {
+	if !c.anthropic {
+		return c.chunk(object{"role": "assistant", "content": ""}, nil)
+	}
+	return c.event("message_start", object{"message": c.message([]object{}, nil)}) &&
+		c.event("content_block_start", object{"index": 0, "content_block": textBlock("")})
+}
+func (c *completion) delta(text string) bool {
+	if !c.anthropic {
+		return c.chunk(object{"content": text}, nil)
+	}
+	return c.event("content_block_delta", object{"index": 0, "delta": object{"type": "text_delta", "text": text}})
+}
+func (c *completion) finish() {
+	if c.anthropic {
+		if c.event("content_block_stop", object{"index": 0}) && c.event("message_delta", object{"delta": object{"stop_reason": "end_turn", "stop_sequence": nil}, "usage": usage()}) {
+			c.event("message_stop", object{})
 		}
-	}
-	if _, err := io.WriteString(w, "data: [DONE]\n\n"); err == nil {
-		_ = http.NewResponseController(w).Flush()
-	}
-}
-
-func respondMessages(w http.ResponseWriter, stream bool, id, model, text string) {
-	block := func(text string) object { return object{"type": "text", "text": text} }
-	// The runner does not report usage; zero counters are compatibility placeholders.
-	usage := object{"input_tokens": 0, "output_tokens": 0}
-	msg := object{"id": id, "type": "message", "model": model, "role": "assistant", "stop_sequence": nil, "usage": usage}
-	if !stream {
-		msg["content"] = []object{block(text)}
-		msg["stop_reason"] = "end_turn"
-		writeJSON(w, 200, msg)
-		return
-	}
-	msg["content"] = []object{}
-	msg["stop_reason"] = nil
-	for _, event := range []struct {
-		name string
-		data object
-	}{
-		{"message_start", object{"message": msg}},
-		{"content_block_start", object{"index": 0, "content_block": block("")}},
-		{"content_block_delta", object{"index": 0, "delta": object{"type": "text_delta", "text": text}}},
-		{"content_block_stop", object{"index": 0}},
-		{"message_delta", object{"delta": object{"stop_reason": "end_turn", "stop_sequence": nil}, "usage": usage}},
-		{"message_stop", object{}},
-	} {
-		event.data["type"] = event.name
-		if !writeEvent(w, event.name, event.data) {
-			return
+	} else if c.chunk(object{}, "stop") {
+		if _, err := io.WriteString(c.w, "data: [DONE]\n\n"); err == nil {
+			_ = http.NewResponseController(c.w).Flush()
 		}
 	}
 }

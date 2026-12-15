@@ -3,8 +3,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,5 +113,35 @@ func TestMCPManagerRegistersTools(t *testing.T) {
 	}
 	if len(mgr.Clients()) != 1 {
 		t.Fatalf("clients = %d", len(mgr.Clients()))
+	}
+}
+
+func TestStdioCancellationAndConcurrentClose(t *testing.T) {
+	c, err := Start(context.Background(), ServerConfig{Name: "fixture", Command: "python3", Args: []string{writeServer(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.ListTools(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if _, err := c.ListTools(context.Background()); err != nil {
+		t.Fatalf("list after cancellation: %v", err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := c.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if _, err := c.ListTools(context.Background()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("list after close: %v", err)
 	}
 }

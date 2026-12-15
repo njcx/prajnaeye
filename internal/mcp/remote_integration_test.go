@@ -190,3 +190,81 @@ func TestManagerRemoteTransports(t *testing.T) {
 		})
 	}
 }
+
+func TestClientListToolsPagination(t *testing.T) {
+	for _, mode := range []string{"success", "cycle", "duplicate"} {
+		t.Run(mode, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				var req jsonrpcMessage
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					w.WriteHeader(400)
+					return
+				}
+				var result any
+				switch req.Method {
+				case "initialize":
+					result = map[string]any{"protocolVersion": "2024-11-05"}
+				case "notifications/initialized":
+					w.WriteHeader(202)
+					return
+				case "tools/list":
+					var params struct {
+						Cursor string `json:"cursor"`
+					}
+					if err := json.Unmarshal(req.Params, &params); err != nil {
+						t.Error(err)
+						w.WriteHeader(400)
+						return
+					}
+					switch params.Cursor {
+					case "":
+						result = listToolsResult{Tools: []ToolInfo{{Name: "first"}}, NextCursor: "next"}
+					case "next":
+						page := listToolsResult{Tools: []ToolInfo{{Name: "second"}}}
+						if mode == "cycle" {
+							page.NextCursor = "next"
+						}
+						if mode == "duplicate" {
+							page.Tools[0].Name = "first"
+						}
+						result = page
+					default:
+						t.Errorf("unexpected cursor %q", params.Cursor)
+						w.WriteHeader(400)
+						return
+					}
+				default:
+					t.Errorf("unexpected method %q", req.Method)
+					w.WriteHeader(400)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			c, err := Start(ctx, ServerConfig{Name: "fixture", Transport: "streamable-http", URL: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			got, err := c.ListTools(ctx)
+			if mode == "success" {
+				if err != nil || len(got) != 2 || got[0].Name != "first" || got[1].Name != "second" || !reflect.DeepEqual(got, c.Tools()) {
+					t.Fatalf("tools=%v cache=%v err=%v", got, c.Tools(), err)
+				}
+			} else {
+				want := map[string]string{"cycle": "repeated tools/list cursor", "duplicate": "duplicate tool name"}[mode]
+				if err == nil || !strings.Contains(err.Error(), want) || len(c.Tools()) != 0 {
+					t.Fatalf("cache=%v err=%v", c.Tools(), err)
+				}
+			}
+		})
+	}
+}

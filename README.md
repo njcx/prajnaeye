@@ -64,6 +64,28 @@ export ANTHROPIC_API_KEY=sk-ant-...
 
 交互模式下可用 `/help`、`/tools`、`/skills`、`/memory`、`/usage`、`/clear`、`/exit`。
 
+## 服务模式：可选 Skills 与 MCP
+
+默认不启用服务端 Skills 或 MCP。仅在管理员的服务启动配置 `server.mcp` 中指定可信的通用 MCP 服务；不会继承 CLI 的 MCP 配置，也不接受请求指定端点或命令。
+
+```json
+{
+  "server": {
+    "skill_dir": "/opt/prajnaeye/skills",
+    "skills": ["weather-summary"],
+    "mcp": [
+      {"id": "weather", "url": "https://weather.example.test/mcp"},
+      {"id": "catalog", "command": "/opt/prajnaeye/bin/catalog-mcp", "args": ["--stdio"]}
+    ]
+  }
+}
+```
+
+- `skill_dir` 是绝对路径；`skills` 只列出已审核的技能名称。技能仅提供文本指导，不授予执行权限。
+- 删除旧的 `server.mcp[].tools` 字段及其中的参数枚举。服务启动时发现每个服务公布的所有工具，使用其 schema 并注册为 `mcp__<id>__<tool>`。配置检查（`serve check` 或 `serve --check`）不连接端点、不启动子进程。
+- HTTP 使用 `url`，stdio 使用 `command` 和可选的参数列表 `args`，两种配置不可混用。HTTP 生产端点必须使用 HTTPS；URL 不得包含凭据、查询参数或片段。
+- stdio 直接启动程序，不经 shell；子进程以服务进程的身份运行，没有额外的权限隔离。只配置管理员审核并控制的程序，使用最小权限账户运行服务。工具名称和 schema 不保证工具只读；审核整个 MCP 服务及其更新，而不是只审查单个工具。
+
 ## 目录结构
 
 ```

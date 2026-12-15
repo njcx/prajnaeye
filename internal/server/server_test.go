@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -155,5 +157,139 @@ func TestConcurrentIsolation(t *testing.T) {
 	h.ServeHTTP(health, httptest.NewRequest("GET", "/healthz", nil))
 	if health.Code != 200 || !strings.Contains(health.Body.String(), `"status":"ok"`) {
 		t.Errorf("health status %d: %s", health.Code, health.Body.String())
+	}
+}
+
+func TestLivePlan(t *testing.T) {
+	for _, path := range []string{chatPath, messagesPath} {
+		t.Run(path, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(New(Options{Key: "fixture-key"}, func(ctx context.Context, _ []Message) (string, error) {
+				if err := PlanObserver(ctx)([]PlanItem{{Content: "step", Status: "in_progress"}}); err != nil {
+					return "", err
+				}
+				select {
+				case <-release:
+					return "final answer", nil
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			}))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+path, strings.NewReader(`{"model":"fixture","max_tokens":32,"stream":true,"messages":[{"role":"user","content":"hello"}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer fixture-key")
+			req.Header.Set("X-Api-Key", "fixture-key")
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" {
+				t.Fatalf("unexpected response: %s %v", res.Status, res.Header)
+			}
+			reader := bufio.NewReader(res.Body)
+			for _, want := range []string{"event: plan\n", `data: {"items":[{"content":"step","status":"in_progress"}],"type":"plan"}` + "\n", "\n"} {
+				line, err := reader.ReadString('\n')
+				if err != nil || line != want {
+					t.Fatalf("read %q (%v), want %q", line, err, want)
+				}
+			}
+			close(release)
+			rest, err := io.ReadAll(reader)
+			end := "data: [DONE]\n\n"
+			if path == messagesPath {
+				end = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+			}
+			if err != nil || !strings.Contains(string(rest), "final answer") || !strings.HasSuffix(string(rest), end) {
+				t.Fatalf("read %q (%v), want final answer and %q", rest, err, end)
+			}
+		})
+	}
+}
+
+func TestPlanStreamFailure(t *testing.T) {
+	for _, path := range []string{chatPath, messagesPath} {
+		for _, started := range []bool{false, true} {
+			h := New(Options{Key: "fixture-key"}, func(ctx context.Context, _ []Message) (string, error) {
+				if started {
+					if err := PlanObserver(ctx)(nil); err != nil {
+						return "", err
+					}
+				}
+				return "", errors.New("private upstream detail")
+			})
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, requestFor(path, `{"stream":true,"max_tokens":32,`+input[1:]))
+			body := w.Body.String()
+			if strings.Contains(body, "private upstream") || !strings.Contains(body, "completion failed") {
+				t.Fatalf("%s: unexpected error %q", path, body)
+			}
+			if started {
+				if w.Code != 200 || !strings.HasPrefix(body, "event: plan\n") || !strings.Contains(body, `"items":[]`) || !strings.Contains(body, "\n\nevent: error\n") || strings.Contains(body, "[DONE]") || strings.Contains(body, "message_stop") {
+					t.Fatalf("%s: unexpected committed response %d %q", path, w.Code, body)
+				}
+			} else if w.Code != 502 || w.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("%s: unexpected uncommitted response %d %q", path, w.Code, body)
+			}
+		}
+	}
+}
+func TestLiveText(t *testing.T) {
+	for _, path := range []string{chatPath, messagesPath} {
+		t.Run(path, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(New(Options{Key: "fixture-key"}, func(ctx context.Context, _ []Message) (string, error) {
+				if err := TextObserver(ctx)("first fragment"); err != nil {
+					return "", err
+				}
+				select {
+				case <-release:
+					return "first fragmentsecond fragment", TextObserver(ctx)("second fragment")
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			}))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+path, strings.NewReader(`{"model":"fixture","max_tokens":32,"stream":true,"messages":[{"role":"user","content":"hello"}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer fixture-key")
+			req.Header.Set("X-Api-Key", "fixture-key")
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" {
+				t.Fatalf("unexpected response: %s %v", res.Status, res.Header)
+			}
+			reader := bufio.NewReader(res.Body)
+			for {
+				line, err := reader.ReadString('\n')
+				if err != nil {
+					t.Fatalf("live delta did not arrive before runner completed: %v", err)
+				}
+				if strings.Contains(line, "first fragment") {
+					break
+				}
+			}
+			close(release)
+			rest, err := io.ReadAll(reader)
+			end := "data: [DONE]\n\n"
+			if path == messagesPath {
+				end = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+			}
+			if err != nil || strings.Contains(string(rest), "first fragment") || strings.Count(string(rest), "second fragment") != 1 || !strings.HasSuffix(string(rest), end) {
+				t.Fatalf("read %q (%v), want second delta once and %q", rest, err, end)
+			}
+		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,27 @@ type Options struct {
 }
 
 type tokenLimitKey struct{}
+type planObserverKey struct{}
+type textObserverKey struct{}
+
+// TextObserver returns the synchronous text delta sink, or nil for JSON requests.
+func TextObserver(ctx context.Context) func(string) error {
+	observe, _ := ctx.Value(textObserverKey{}).(func(string) error)
+	return observe
+}
+
+// PlanItem is a public, request-scoped plan entry.
+type PlanItem struct {
+	Content string `json:"content"`
+	Status  string `json:"status"`
+}
+
+// PlanObserver returns the synchronous snapshot sink for a streaming request, or nil.
+// Runners must call the sink serially and only before returning.
+func PlanObserver(ctx context.Context) func([]PlanItem) error {
+	observe, _ := ctx.Value(planObserverKey{}).(func([]PlanItem) error)
+	return observe
+}
 
 // MaxTokens returns the requested output limit, or zero when unspecified.
 func MaxTokens(ctx context.Context) int {
@@ -134,7 +156,71 @@ func New(opts Options, run Runner) http.Handler {
 			return
 		}
 		ctx = context.WithValue(ctx, tokenLimitKey{}, req.MaxTokens)
+		c := newCompletion(w, anthropic, req.Model)
+		if c == nil {
+			fail(500, "could not create response identifier")
+			return
+		}
+		started, textStarted := false, false
+		var streamMu sync.Mutex
+		if req.Stream {
+			streamCtx := ctx
+			ctx = context.WithValue(ctx, textObserverKey{}, func(delta string) error {
+				streamMu.Lock()
+				defer streamMu.Unlock()
+				if err := streamCtx.Err(); err != nil {
+					return err
+				}
+				if delta == "" {
+					return nil
+				}
+				if !textStarted {
+					if !started {
+						startSSE(w)
+					}
+					started, textStarted = true, true
+					if !c.start() {
+						cancel()
+						return context.Canceled
+					}
+				}
+				if !c.delta(delta) {
+					cancel()
+					return context.Canceled
+				}
+				return nil
+			})
+			ctx = context.WithValue(ctx, planObserverKey{}, func(items []PlanItem) error {
+				streamMu.Lock()
+				defer streamMu.Unlock()
+				if err := streamCtx.Err(); err != nil {
+					return err
+				}
+				if items == nil {
+					items = []PlanItem{}
+				}
+				if !started {
+					startSSE(w)
+					started = true
+				}
+				if !writeEvent(w, "plan", object{"type": "plan", "items": items}) {
+					cancel()
+					return context.Canceled
+				}
+				return nil
+			})
+		}
 		text, err := run(ctx, messages)
+		streamMu.Lock()
+		defer streamMu.Unlock()
+		originalFail := fail
+		fail = func(status int, message string) {
+			if !started {
+				originalFail(status, message)
+				return
+			}
+			_ = writeEvent(w, "error", errorEnvelope(anthropic, status, message))
+		}
 		switch {
 		case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded):
 			fail(504, "request timed out")
@@ -143,7 +229,19 @@ func New(opts Options, run Runner) http.Handler {
 		case err != nil:
 			fail(502, "completion failed")
 		default:
-			respond(w, anthropic, req.Stream, req.Model, text)
+			if !req.Stream {
+				c.json(text)
+				return
+			}
+			if !textStarted {
+				if !started {
+					startSSE(w)
+				}
+				if !c.start() || !c.delta(text) {
+					return
+				}
+			}
+			c.finish()
 		}
 	})
 }

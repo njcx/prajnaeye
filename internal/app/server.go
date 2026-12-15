@@ -3,13 +3,17 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/njcx/prajnaeye/internal/agent"
 	"github.com/njcx/prajnaeye/internal/config"
 	"github.com/njcx/prajnaeye/internal/llm"
+	"github.com/njcx/prajnaeye/internal/mcp"
+	"github.com/njcx/prajnaeye/internal/skills"
 	"github.com/njcx/prajnaeye/internal/tools"
 )
 
@@ -31,6 +35,10 @@ func ValidateServerTools(cfg *config.Config) error {
 type ServerRunner struct {
 	opts         agent.Options
 	countEnabled bool
+	mcpConfig    []mcp.ServerMCP
+	mu           sync.RWMutex
+	remote       *mcp.ServerConnections
+	closed       bool
 }
 
 // NewServerRunner builds the provider without initializing CLI facilities.
@@ -38,12 +46,31 @@ func NewServerRunner(cfg *config.Config) (*ServerRunner, error) {
 	if err := ValidateServerTools(cfg); err != nil {
 		return nil, err
 	}
+	if err := cfg.Server.Validate(); err != nil {
+		return nil, err
+	}
+	bodies, err := skills.LoadPromptBodies(cfg.Server.SkillDir, cfg.Server.Skills)
+	if err != nil {
+		return nil, err
+	}
 	snapshot := *cfg
 	provider, err := buildProvider(&snapshot)
 	if err != nil {
 		return nil, err
 	}
-	return newServerRunner(&snapshot, provider), nil
+	r := newServerRunner(&snapshot, provider)
+	for _, body := range bodies {
+		if r.opts.SystemPrompt != "" {
+			r.opts.SystemPrompt += "\n\n"
+		}
+		r.opts.SystemPrompt += body
+	}
+	for _, endpoint := range cfg.Server.MCP {
+		copyEndpoint := mcp.ServerMCP(endpoint)
+		copyEndpoint.Args = append([]string(nil), endpoint.Args...)
+		r.mcpConfig = append(r.mcpConfig, copyEndpoint)
+	}
+	return r, nil
 }
 
 func newServerRunner(cfg *config.Config, provider llm.Provider) *ServerRunner {
@@ -70,6 +97,47 @@ func newServerRunner(cfg *config.Config, provider llm.Provider) *ServerRunner {
 	}}
 }
 
+// ConnectMCP discovers tools from configured services before the listener starts.
+func (r *ServerRunner) ConnectMCP(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return errors.New("server runner is closed")
+	}
+	if r.remote != nil || len(r.mcpConfig) == 0 {
+		return nil
+	}
+	remote, err := mcp.ConnectServer(ctx, r.mcpConfig)
+	if err != nil {
+		return err
+	}
+	r.remote = remote
+	return nil
+}
+
+// Close releases the configured MCP connections.
+func (r *ServerRunner) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	if r.remote != nil {
+		r.remote.Close()
+		r.remote = nil
+	}
+}
+
+func (r *ServerRunner) registerMCP(reg *tools.Registry) error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed || (len(r.mcpConfig) != 0 && r.remote == nil) {
+		return errors.New("server runner is not ready")
+	}
+	if r.remote != nil {
+		return r.remote.Register(reg)
+	}
+	return nil
+}
+
 // Run processes the supplied transcript in a fresh in-memory agent.
 func (r *ServerRunner) Run(ctx context.Context, messages []llm.Message, observer agent.Observer) (string, llm.Usage, error) {
 	opts := r.opts
@@ -78,6 +146,9 @@ func (r *ServerRunner) Run(ctx context.Context, messages []llm.Message, observer
 	}
 	opts.Observer = observer
 	opts.Registry = tools.NewRegistry()
+	if err := r.registerMCP(opts.Registry); err != nil {
+		return "", llm.Usage{}, err
+	}
 	if r.countEnabled {
 		opts.Registry.Register(requestMessageCount(len(messages)))
 	}

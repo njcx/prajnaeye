@@ -136,6 +136,9 @@ func (c *codec) shutdown(err error) {
 
 // call sends a request and waits for the matching response.
 func (c *codec) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	id := c.nextID.Add(1)
 	idRaw, err := json.Marshal(id)
 	if err != nil {
@@ -161,7 +164,10 @@ func (c *codec) call(ctx context.Context, method string, params any) (json.RawMe
 	c.mu.Unlock()
 
 	c.mw.Lock()
-	_, werr := c.w.Write(append(frame, '\n'))
+	werr := ctx.Err()
+	if werr == nil {
+		_, werr = c.w.Write(append(frame, '\n'))
+	}
 	c.mw.Unlock()
 	if werr != nil {
 		c.mu.Lock()

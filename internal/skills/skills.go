@@ -2,6 +2,7 @@ package skills
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,6 +29,8 @@ type Skill struct {
 	// Enabled gates activation.
 	Enabled bool
 }
+
+var promptName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 var frontMatterRe = regexp.MustCompile(`(?s)^---\s*\n(.*?)\n---\s*\n?(.*)$`)
 
@@ -81,6 +84,60 @@ func loadSkill(path string) (*Skill, error) {
 	if err != nil {
 		return nil, err
 	}
+	s := parseSkill(path, data)
+
+	if entries, err := os.ReadDir(s.Dir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || e.Name() == "SKILL.md" {
+				continue
+			}
+			s.Files = append(s.Files, e.Name())
+		}
+	}
+	return s, nil
+}
+
+// LoadPromptBodies reads only explicitly selected, regular skill files from a trusted root.
+func LoadPromptBodies(root string, names []string) ([]string, error) {
+	var bodies []string
+	for _, name := range names {
+		if !promptName.MatchString(name) {
+			return nil, fmt.Errorf("invalid skill name %q", name)
+		}
+		dir := filepath.Join(root, name)
+		path := filepath.Join(root, name+".md")
+		if info, err := os.Lstat(dir); err == nil {
+			if !info.IsDir() {
+				return nil, fmt.Errorf("invalid skill directory for %q", name)
+			}
+			path = filepath.Join(dir, "SKILL.md")
+		} else if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("cannot inspect skill %q", name)
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("skill %q must be a regular file", name)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("cannot open skill %q", name)
+		}
+		const maxSize = 64 << 10
+		data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+		f.Close()
+		if err != nil || len(data) > maxSize {
+			return nil, fmt.Errorf("cannot read skill %q or skill exceeds 64 KiB", name)
+		}
+		skill := parseSkill(path, data)
+		if !skill.Enabled || skill.Body == "" {
+			return nil, fmt.Errorf("skill %q is disabled or empty", name)
+		}
+		bodies = append(bodies, skill.Body)
+	}
+	return bodies, nil
+}
+
+func parseSkill(path string, data []byte) *Skill {
 	content := string(data)
 
 	s := &Skill{Path: path, Dir: filepath.Dir(path), Enabled: true}
@@ -109,15 +166,7 @@ func loadSkill(path string) (*Skill, error) {
 	}
 	s.Body = strings.TrimSpace(body)
 
-	if entries, err := os.ReadDir(s.Dir); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || e.Name() == "SKILL.md" {
-				continue
-			}
-			s.Files = append(s.Files, e.Name())
-		}
-	}
-	return s, nil
+	return s
 }
 
 // parseFrontMatter reads a shallow YAML-ish block of key: value pairs.

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -70,5 +72,42 @@ func TestValidateServerToolsUnknown(t *testing.T) {
 		if err := ValidateServerTools(&config.Config{Server: cfg}); err == nil {
 			t.Fatal("accepted unknown name")
 		}
+	}
+}
+
+func TestServerRunnerSelectedPromptBodies(t *testing.T) {
+	cfg := config.Default()
+	cfg.Provider.APIKey = "unused-test-key"
+	cfg.Agent.SystemPrompt = "base"
+	cfg.Server.SkillDir = t.TempDir()
+	for name, body := range map[string]string{
+		"selected.md":   "---\nname: selected\ndescription: never inject this metadata\n---\nselected prompt",
+		"unselected.md": "unselected prompt",
+	} {
+		if err := os.WriteFile(filepath.Join(cfg.Server.SkillDir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.Server.Skills = []string{"selected"}
+	r, err := NewServerRunner(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.ConnectMCP(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.opts.Provider = requestProvider(func(req *llm.Request) (*llm.Response, error) {
+		if req.System != "base\n\nselected prompt" || len(req.Tools) != 0 {
+			return nil, fmt.Errorf("unexpected prompt %q or tools %v", req.System, req.Tools)
+		}
+		return &llm.Response{Message: llm.AssistantText("done")}, nil
+	})
+	if _, _, err := r.Run(context.Background(), []llm.Message{llm.UserText("hello")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Server.Skills = []string{"missing"}
+	if _, err := NewServerRunner(cfg); err == nil {
+		t.Fatal("accepted missing selected skill")
 	}
 }

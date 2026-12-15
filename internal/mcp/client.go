@@ -76,6 +76,9 @@ type Client struct {
 	server  string
 	version string
 
+	closeOnce sync.Once
+	closeErr  error
+
 	mu    sync.Mutex
 	tools []ToolInfo
 }
@@ -113,6 +116,9 @@ func Start(ctx context.Context, cfg ServerConfig) (*Client, error) {
 	}
 	initCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
+	if err := initCtx.Err(); err != nil {
+		return nil, err
+	}
 	var err error
 	if cfg.Transport == "" || cfg.Transport == "stdio" {
 		err = c.startStdio()
@@ -125,7 +131,17 @@ func Start(ctx context.Context, cfg ServerConfig) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.initialize(initCtx); err != nil {
+	// Killing the child also unblocks a handshake write if it never reads stdin.
+	stop := func() bool { return true }
+	if c.cmd != nil {
+		stop = context.AfterFunc(initCtx, func() { _ = c.Close() })
+	}
+	err = c.initialize(initCtx)
+	stop()
+	if initCtx.Err() != nil {
+		err = initCtx.Err()
+	}
+	if err != nil {
 		_ = c.Close()
 		return nil, err
 	}
@@ -231,7 +247,12 @@ func (c *Client) notifyInitialized(ctx context.Context) error {
 func (c *Client) ListTools(ctx context.Context) ([]ToolInfo, error) {
 	var all []ToolInfo
 	cursor := ""
-	for {
+	cursors := make(map[string]bool)
+	names := make(map[string]bool)
+	for page := 0; ; page++ {
+		if page == 256 {
+			return all, fmt.Errorf("mcp %s: tools/list page limit exceeded", c.cfg.Name)
+		}
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
@@ -244,10 +265,20 @@ func (c *Client) ListTools(ctx context.Context) ([]ToolInfo, error) {
 		if err := json.Unmarshal(raw, &res); err != nil {
 			return all, fmt.Errorf("mcp %s: decode tools/list: %w", c.cfg.Name, err)
 		}
+		for _, tool := range res.Tools {
+			if names[tool.Name] {
+				return all, fmt.Errorf("mcp %s: duplicate tool name %q", c.cfg.Name, tool.Name)
+			}
+			names[tool.Name] = true
+		}
 		all = append(all, res.Tools...)
 		if res.NextCursor == "" {
 			break
 		}
+		if cursors[res.NextCursor] {
+			return all, fmt.Errorf("mcp %s: repeated tools/list cursor", c.cfg.Name)
+		}
+		cursors[res.NextCursor] = true
 		cursor = res.NextCursor
 	}
 	c.mu.Lock()
@@ -322,13 +353,14 @@ func (c *Client) ServerInfo() (string, string) { return c.server, c.version }
 
 // Close terminates the server session.
 func (c *Client) Close() error {
-	if c.remote != nil {
-		return c.remote.Close()
-	}
-	if c.cmd == nil || c.cmd.Process == nil {
-		return nil
-	}
-	killProcessGroup(c.cmd)
-	_ = c.cmd.Wait()
-	return nil
+	c.closeOnce.Do(func() {
+		if c.remote != nil {
+			c.closeErr = c.remote.Close()
+		} else if c.cmd != nil && c.cmd.Process != nil {
+			c.codec.shutdown(ErrClosed)
+			killProcessGroup(c.cmd)
+			_ = c.cmd.Wait()
+		}
+	})
+	return c.closeErr
 }
